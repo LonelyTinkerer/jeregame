@@ -469,6 +469,13 @@ addGame({id:'trampolin',name:'Trampolin',place:'Innenhof',where:'Im Innenhof der
 
 /* Bike jam on the street in front of the house (sliding puzzle) */
 const CELL=62,GX=54,GY=190;
+// shortest solution from any position: breadth-first search over bike positions; a move slides one bike any distance
+function veloSolve(start){const key=cs=>cs.map(c=>c[0]*6+c[1]).join(','),seen=new Map([[key(start),null]]);let q=[start];
+ while(q.length){const nq=[];for(const cs of q){const o=new Array(36).fill(-1);cs.forEach((c,i)=>{for(let k=0;k<c[2];k++)o[(c[0]+(c[3]?0:k))*6+c[1]+(c[3]?k:0)]=i});
+  const r=cs[0];let free=true;for(let c=r[1]+r[2];c<6;c++)if(o[r[0]*6+c]>=0)free=false;
+  if(free){const path=[];let k=key(cs),fin=6-r[2]-r[1];if(fin)path.push([0,fin]);while(seen.get(k)){const[pk,i,d]=seen.get(k);path.unshift([i,d]);k=pk}return path}
+  cs.forEach((c,i)=>{for(const dir of[-1,1])for(let d=dir;;d+=dir){const a=c[3]?c[1]+d:c[0]+d;if(a<0||a+c[2]>6)break;const cell=dir<0?a:a+c[2]-1;if(c[3]?o[c[0]*6+cell]>=0:o[cell*6+c[1]]>=0)break;
+   const n=cs.map(x=>x.slice());if(c[3])n[i][1]=a;else n[i][0]=a;const nk=key(n);if(!seen.has(nk)){seen.set(nk,[key(cs),i,d]);nq.push(n)}}})}q=nq}return null}
 function drawVehicle(c,i,px,py,sel){const L=c[2]*CELL-8,Wd=CELL-8,x=px+4,y=py+4,hz=c[3];
  const cols=['#e8413c','#2f7fb5','#2f9e6a','#f4c22b','#8e5cc4','#f08a24','#14a3a3','#d94f8a','#6b8e23','#5b6b7a','#c2571a','#3c4fa0','#9b6b3a'];
  const col=cols[i%cols.length];rr(x,y,hz?L:Wd,hz?Wd:L,12,sel?'#fff6a8':'rgba(255,255,255,.55)',i===0?'#e8413c':INK,i===0?4:2);
@@ -479,7 +486,8 @@ function drawVehicle(c,i,px,py,sel){const L=c[2]*CELL-8,Wd=CELL-8,x=px+4,y=py+4,
 addGame({id:'velo',name:'Velo-Chaos',place:'Vor dem Haus',where:'Auf der Strasse vor der Blauensteinerstrasse 33',icon:'🚲',x:200,y:520,rec:v=>'Level '+v+' geschafft',
  make:()=>shell({id:'velo',title:'Velo-Chaos',bg:()=>{g.fillStyle='#8a8f98';g.fillRect(0,52,W,H)},
  intro:['Lauter Velos stehen im Weg!','Schieb sie hin und her,','bis dein rotes Velo rechts','zur Strasse hinaus kann.'],
- make(done){const lvl=duo.mode?duo.seed%5:Math.min(save.veloLvl||0,VELO_LEVELS.length-1);const L=VELO_LEVELS[lvl];let cars=L.cars.map(c=>c.slice()),moves=0,sel=-1,start=null,off=0,won=false,wonT=0,exitX=0;
+ make(done){if(!save.veloDone){save.veloDone={};for(let i=0;i<(save.veloLvl||0);i++)save.veloDone[i]=1}
+  let lvl=duo.mode?duo.seed%5:Math.min(save.veloLvl||0,VELO_LEVELS.length-1),L=VELO_LEVELS[lvl],picking=!duo.mode;let cars=L.cars.map(c=>c.slice()),moves=0,sel=-1,start=null,off=0,won=false,wonT=0,exitX=0,demo=null,tip=0;
   const occ=(skip)=>{const o=new Array(36).fill(-1);cars.forEach((c,i)=>{if(i===skip)return;for(let k=0;k<c[2];k++)o[(c[0]+(c[3]?0:k))*6+c[1]+(c[3]?k:0)]=i});return o};
   const range=i=>{const c=cars[i],o=occ(i);let lo=0,hi=0;if(c[3]){while(c[1]+lo-1>=0&&o[c[0]*6+c[1]+lo-1]<0)lo--;while(c[1]+c[2]+hi<6&&o[c[0]*6+c[1]+c[2]+hi]<0)hi++;if(i===0&&c[1]+c[2]+hi===6)hi+=3}
    else{while(c[0]+lo-1>=0&&o[(c[0]+lo-1)*6+c[1]]<0)lo--;while(c[0]+c[2]+hi<6&&o[(c[0]+c[2]+hi)*6+c[1]]<0)hi++}return[lo,hi]};
@@ -488,17 +496,30 @@ addGame({id:'velo',name:'Velo-Chaos',place:'Vor dem Haus',where:'Auf der Strasse
    rr(0,152,W,24,0,'#cfc8bc');text('Blauensteinerstrasse',240,165,12,'#5b4632');
    rr(GX-8,GY-8,CELL*6+16,CELL*6+16,10,'#6f757d',INK,3);for(let r=0;r<6;r++)for(let c=0;c<6;c++)rr(GX+c*CELL+2,GY+r*CELL+2,CELL-4,CELL-4,6,'#7d838c');
    g.fillStyle='#6f757d';g.fillRect(GX+CELL*6,GY+2*CELL,40,CELL);poly([[GX+CELL*6+10,GY+2.5*CELL-14],[GX+CELL*6+34,GY+2.5*CELL],[GX+CELL*6+10,GY+2.5*CELL+14]],'#ffd23f',INK,2);
-   cars.forEach((c,i)=>{let px=GX+c[1]*CELL,py=GY+c[0]*CELL;if(i===sel){if(c[3])px+=off;else py+=off}if(i===0&&won)px+=exitX;drawVehicle(c,i,px,py,i===sel)});
-   if(won){wonT+=dt;exitX+=dt*400;if(wonT>1.1&&!this.sent){this.sent=true;const nl=lvl+1;if(!duo.mode)save.veloLvl=Math.max(save.veloLvl||0,Math.min(nl,VELO_LEVELS.length-1));persist();
+   // playing the solution: each step slides one bike, then the next one starts
+   if(demo){demo.t+=dt;const st=demo.steps[demo.k];if(st&&demo.t>.25){sel=st[0];off=st[1]*CELL*Math.min(1,(demo.t-.25)/.45);
+     if(demo.t>.75){const c=cars[st[0]];if(c[3])c[1]+=st[1];else c[0]+=st[1];beep(500,.05);sel=-1;off=0;demo.k++;demo.t=0}}
+    if(!st){if(cars[0][1]===4){exitX+=dt*400;if(exitX>300){cars=L.cars.map(c=>c.slice());moves=0;exitX=0;demo=null;sel=-1;tip=2.5}}else{demo=null;sel=-1}}}
+   cars.forEach((c,i)=>{let px=GX+c[1]*CELL,py=GY+c[0]*CELL;if(i===sel){if(c[3])px+=off;else py+=off}if(i===0&&(won||demo))px+=exitX;drawVehicle(c,i,px,py,i===sel)});
+   if(won){wonT+=dt;exitX+=dt*400;if(wonT>1.1&&!this.sent){this.sent=true;const nl=lvl+1;if(!duo.mode){save.veloDone[lvl]=1;save.veloLvl=Math.min(nl,VELO_LEVELS.length-1)}persist();
     done({score:{v:moves,low:true,label:moves+' Züge'},win:true,head:'Level '+(lvl+1)+' geschafft!',lines:['Mit '+moves+' Zügen.','(Bestens: '+L.moves+' Züge)',nl<VELO_LEVELS.length?'Weiter zu Level '+(nl+1)+'!':'Alle Level geschafft!'],again:nl<VELO_LEVELS.length?'Weiter':'Nochmal',rec:record('velo',lvl+1,true)})}}
    topbar('Velo-Chaos','Level '+(lvl+1)+'/'+VELO_LEVELS.length);
-   text('Züge: '+moves,120,GY+CELL*6+40,20,'#fff','center','#14304a');
-   button('↺ Neu',300,GY+CELL*6+20,110,40,()=>{cars=L.cars.map(c=>c.slice());moves=0},'#2f7fb5',18);
-   if(!duo.mode&&(save.veloLvl||0)>0)button('◀ Level',30,660,130,40,()=>{save.veloLvl=Math.max(0,lvl-1);persist();go(GAMES.find(x=>x.id==='velo').make())},'#5b6b7a',16);
-   if(!duo.mode&&(save.veloLvl||0)>lvl)button('Level ▶',320,660,130,40,()=>{save.veloLvl=lvl+1;persist();go(GAMES.find(x=>x.id==='velo').make())},'#5b6b7a',16)},
-  down(p){if(won)return;const c=Math.floor((p.x-GX)/CELL),r=Math.floor((p.y-GY)/CELL);if(c<0||c>5||r<0||r>5)return;const o=occ(-1);sel=o[r*6+c];if(sel>=0){start=p;off=0}},
-  move(p){if(sel<0)return;const c=cars[sel],[lo,hi]=range(sel);off=clamp(c[3]?p.x-start.x:p.y-start.y,lo*CELL,hi*CELL)},
-  up(){if(sel<0)return;const c=cars[sel],s=Math.round(off/CELL);if(s){if(c[3])c[1]+=s;else c[0]+=s;moves++;beep(500,.05)}
+   text('Züge: '+moves,96,GY+CELL*6+40,20,'#fff','center','#14304a');
+   if(!duo.mode&&!won&&!demo)button('💡 Lösung',172,GY+CELL*6+20,120,40,()=>{const steps=veloSolve(cars.map(c=>c.slice()));if(steps){demo={steps,k:0,t:0};sel=-1;off=0}},'#e8a020',17);
+   if(demo)text('So geht’s! Schau zu …',240,GY-22,20,'#ffd23f','center','#14304a');else if((tip-=dt)>0)text('Jetzt du!',240,GY-22,22,'#ffd23f','center','#14304a');
+   button('↺ Neu',304,GY+CELL*6+20,110,40,()=>{if(demo)return;cars=L.cars.map(c=>c.slice());moves=0},'#2f7fb5',18);
+   if(!duo.mode&&!won&&!demo)button('▦ Level wählen',140,650,200,44,()=>{picking=true},'#5b6b7a',17);
+   // level chooser: every level can be played, a tick marks the ones already solved (saved in this browser)
+   if(picking){btns.length=0;g.fillStyle='rgba(20,48,74,.88)';g.fillRect(0,52,W,H);text('Welches Level?',240,110,28,'#ffd23f','center','#14304a');
+    const n=VELO_LEVELS.length,doneN=VELO_LEVELS.filter((_,i)=>save.veloDone[i]).length;text(doneN+' von '+n+' geschafft',240,146,16,'#fff');
+    VELO_LEVELS.forEach((lv,i)=>{const x=50+(i%2)*200,y=180+(i/2|0)*92,cur=i===lvl,ok=save.veloDone[i];
+     button('',x,y,180,76,()=>{lvl=i;L=VELO_LEVELS[i];save.veloLvl=i;persist();cars=L.cars.map(c=>c.slice());moves=0;sel=-1;off=0;picking=false},ok?'#3f9a55':cur?'#e8a020':'#2f7fb5',18);
+     text('Level '+(i+1),x+70,y+28,22,'#fff');text(lv.moves+' Züge',x+70,y+54,13,'rgba(255,255,255,.85)');
+     if(ok){circ(x+150,y+38,18,'#fff',INK,2);stroke([[x+141,y+38],[x+148,y+46],[x+160,y+30]],'#2f8a45',5)}});
+    button('Zurück zum Spiel',120,650,240,44,()=>{picking=false},'#5b6b7a',18)}},
+  down(p){if(won||demo||picking)return;const c=Math.floor((p.x-GX)/CELL),r=Math.floor((p.y-GY)/CELL);if(c<0||c>5||r<0||r>5)return;const o=occ(-1);sel=o[r*6+c];if(sel>=0){start=p;off=0}},
+  move(p){if(sel<0||demo)return;const c=cars[sel],[lo,hi]=range(sel);off=clamp(c[3]?p.x-start.x:p.y-start.y,lo*CELL,hi*CELL)},
+  up(){if(sel<0||demo)return;const c=cars[sel],s=Math.round(off/CELL);if(s){if(c[3])c[1]+=s;else c[0]+=s;moves++;beep(500,.05)}
    if(sel===0&&c[1]+c[2]>6){c[1]=4;won=true;fanfare()}sel=-1;off=0}}}})});
 const VELO_LEVELS=[{"cars":[[2,1,2,1],[3,5,2,0],[1,4,2,1],[5,3,2,1],[2,3,2,0],[1,2,2,1],[0,1,2,1],[4,2,3,1],[3,0,3,0],[1,0,2,0],[5,1,2,1]],"moves":3},{"cars":[[2,0,2,1],[0,4,2,0],[3,5,3,0],[4,1,2,1],[3,4,3,0],[1,5,2,0],[3,0,3,0],[0,3,3,0],[5,2,2,1],[1,0,2,1],[0,2,2,0],[3,2,2,1]],"moves":5},{"cars":[[2,2,2,1],[0,0,2,0],[4,0,2,1],[3,0,3,1],[4,3,3,1],[2,4,2,0],[1,4,2,1],[5,2,3,1],[0,3,2,1],[1,2,2,1]],"moves":7},{"cars":[[2,0,2,1],[2,3,2,0],[0,1,2,0],[5,1,2,1],[0,3,2,1],[5,4,2,1],[0,5,2,0],[4,3,3,1],[0,2,2,0],[4,0,2,0],[1,4,2,0],[3,1,2,0],[0,0,2,0]],"moves":9},{"cars":[[2,0,2,1],[1,2,2,1],[4,2,3,1],[5,2,2,1],[1,4,2,0],[3,3,3,1],[4,0,2,1],[0,5,3,0],[0,1,2,0],[2,2,2,0]],"moves":11},{"cars":[[2,1,2,1],[2,3,2,0],[5,3,3,1],[2,5,3,0],[0,3,2,0],[4,2,2,1],[3,1,2,0],[1,4,2,0],[0,2,2,0]],"moves":13},{"cars":[[2,2,2,1],[5,4,2,1],[5,0,2,1],[4,2,2,0],[4,4,2,1],[0,4,2,0],[0,0,3,1],[3,3,2,1],[2,1,3,0],[0,5,3,0],[4,3,2,0],[2,0,3,0],[1,0,2,1]],"moves":15},{"cars":[[2,0,2,1],[3,1,2,1],[0,3,2,0],[3,3,2,0],[0,5,3,0],[4,4,2,1],[2,4,2,0],[4,2,2,0],[4,0,2,0],[0,2,2,0],[0,0,2,1]],"moves":18},{"cars":[[2,0,2,1],[1,4,2,1],[0,3,3,1],[3,3,2,0],[3,0,2,0],[0,2,3,0],[4,1,2,1],[2,5,3,0],[5,2,3,1],[2,4,2,0],[5,0,2,1],[0,0,2,0],[0,1,2,0]],"moves":21},{"cars":[[2,0,2,1],[1,2,3,0],[2,5,3,0],[1,4,2,0],[3,0,2,0],[1,3,2,0],[5,2,3,1],[4,1,2,0],[0,1,2,1],[4,3,2,1],[0,3,2,1],[1,0,2,1]],"moves":24}];
 /* ---------- on the Rhine: kayak, surfing, Frogger at Wettsteinplatz ---------- */
