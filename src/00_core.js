@@ -82,14 +82,17 @@ const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r
 function press(k){if(!keys[k]){keys[k]=true;scene.key&&scene.key(k)}}
 cv.addEventListener('pointerdown',e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}try{audio()}catch(_){}
  const p=pos(e);for(let i=btns.length-1;i>=0;i--){const b=btns[i];if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h){if(b.key){held=b.key;press(b.key)}else{beep(440,.05);b.fn()}return}}
+ if(scene.touch){touchIds.add(e.pointerId);return scene.touch('down',e.pointerId,p)}
  drag={sx:p.x,sy:p.y};scene.down&&scene.down(p)});
-cv.addEventListener('pointermove',e=>{if(drag&&scene.move)scene.move(pos(e))});
-function up(e){if(held){keys[held]=false;const k=held;held=null;scene.release&&scene.release(k);return}if(drag){const p=pos(e),d=drag;drag=null;scene.up&&scene.up(p,p.x-d.sx,p.y-d.sy)}}
+// scenes with a touch() handler get every finger separately (for multi-finger gestures)
+const touchIds=new Set();
+cv.addEventListener('pointermove',e=>{if(touchIds.has(e.pointerId)&&scene.touch)return scene.touch('move',e.pointerId,pos(e));if(drag&&scene.move)scene.move(pos(e))});
+function up(e){if(touchIds.has(e.pointerId)){touchIds.delete(e.pointerId);if(scene.touch)scene.touch('up',e.pointerId,pos(e));return}if(held){keys[held]=false;const k=held;held=null;scene.release&&scene.release(k);return}if(drag){const p=pos(e),d=drag;drag=null;scene.up&&scene.up(p,p.x-d.sx,p.y-d.sy)}}
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 const KM={w:'ArrowUp',a:'ArrowLeft',s:'ArrowDown',d:'ArrowRight'};
 addEventListener('keydown',e=>{const k=KM[e.key]||e.key;if(k.startsWith('Arrow')||k===' '||k==='Enter'){e.preventDefault();if(!e.repeat)press(k)}else if(!e.repeat&&scene.key)scene.key(k);if(k==='Escape')toMap()});
 addEventListener('keyup',e=>{const k=KM[e.key]||e.key;keys[k]=false;scene.release&&scene.release(k)});
-function go(s){scene=s;keys={};held=null;drag=null;btns=[]}
+function go(s){scene=s;keys={};held=null;drag=null;btns=[];touchIds.clear()}
 
 function topbar(title,right){rr(0,0,W,52,0,'#14304a');button('Karte',8,8,70,36,toMap,'#2f7fb5',17);text(title,215,27,20);if(right)text(right,W-10,27,17,'#ffd23f','right')}
 function panel(title,lines,buttons,who){rr(40,200,400,330,22,'rgba(255,255,255,.96)','#14304a',4);text(title,240,240,28,'#e8413c');
@@ -114,7 +117,8 @@ function shell(o){
   else if(duo.mode)drawDuo();
   else panel(res.head||(res.win?'Super!':'Schade!'),res.lines.concat(res.rec?['Neuer Rekord! 🏆']:[]),[[res.again||'Nochmal',start],['Karte',toMap]])},
   key(k){if(st==='play'){play.key&&play.key(k);return}if(st==='intro'&&duo.mode!=='net'&&(k==='Enter'||k===' '))start()},
-  down(p){st==='play'&&play.down&&play.down(p)},move(p){st==='play'&&play.move&&play.move(p)},up(p,dx,dy){st==='play'&&play.up&&play.up(p,dx,dy)},release(k){st==='play'&&play.release&&play.release(k)}};
+  down(p){st==='play'&&play.down&&play.down(p)},move(p){st==='play'&&play.move&&play.move(p)},up(p,dx,dy){st==='play'&&play.up&&play.up(p,dx,dy)},release(k){st==='play'&&play.release&&play.release(k)},
+  get touch(){return st==='play'&&play&&play.touch?(t,id,p)=>play.touch(t,id,p):undefined}};
  return sc}
 
 /* ---------- scenery ---------- */
