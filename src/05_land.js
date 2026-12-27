@@ -2,24 +2,37 @@
 function racket(x,y,ang){g.save();g.translate(x,y);g.rotate(ang);line(0,0,0,-26,'#555',3);ell(0,-38,10,13,'rgba(255,255,255,.4)',INK,2);g.restore()}
 addGame({id:'badminton',name:'Badminton',place:'Binningen',where:'In der Turnhalle in Binningen',icon:'🏸',x:66,y:618,rec:v=>v+' Siege',
  make:()=>shell({id:'badminton',title:'Badminton Binningen',bg:()=>{g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H)},
- intro:['Lauf unter den Federball,','dann schlägst du automatisch.','SMASH = harter Schlag!','Wer zuerst 7 Punkte hat, gewinnt.'],
+ intro:['Lauf hin und drück SCHLAG, wenn','der Federball bei dir ist. GRÜN','leuchtend = Smash-Chance! Sonst','ist SMASH riskant (Netz!). 7 Punkte.'],
  make(done){const GY=590,NET=240,NT=500,GR=650;const opp=other(save.who);let px=110,ox=370,t=0,ps=0,os=0,over=false,sh=null,serveT=1,server='p',smashT=0,swingP=0,swingO=0,last='',tx=null,msg='',msgT=0,miss=false;
   const reachY=GY-112;
-  const launch=(fromLeft,smash)=>{const x=sh.x,y=sh.y;let tgt=fromLeft?rnd(300,440):rnd(40,180);let T=smash?.6:rnd(1.1,1.45);
+  // you swing yourself: the racket is ready for a short moment, so timing matters
+  let hitT=0,hitS=false;const swing=sm=>{if(over||hitT>0||swingP>-.1)return;hitT=.3;hitS=sm;swingP=.22;beep(180,.04,'triangle')};
+  // the opponent mixes shots: a high short lob is the only good ball to smash; clears, drops and drives make a smash risky
+  const pickKind=()=>{const r=Math.random();return r<.3?'lob':r<.55?'clear':r<.75?'drop':'drive'};
+  const launch=(fromLeft,smash,kind)=>{const x=sh.x,y=sh.y;kind=kind||(fromLeft?'norm':pickKind());if(smash)kind='smash';
+   let tgt,T;if(kind==='smash'){tgt=fromLeft?rnd(290,420):rnd(40,200);T=.55}else if(kind==='norm'){tgt=rnd(300,440);T=rnd(1.0,1.3)}
+   else if(kind==='lob'){tgt=rnd(120,200);T=rnd(1.45,1.65)}else if(kind==='clear'){tgt=rnd(55,95);T=rnd(1.2,1.4)}else if(kind==='drop'){tgt=rnd(170,215);T=.85}else{tgt=rnd(60,200);T=rnd(.72,.88)}
+   // aim away from where the player stands, so every rally means running
+   if(!fromLeft&&kind!=='smash'){for(let k=0;k<6&&Math.abs(tgt-(px+22))<80;k++)tgt=kind==='lob'?rnd(100,205):kind==='clear'?rnd(55,95):kind==='drop'?rnd(165,215):rnd(40,210)}
    for(let k=0;k<20;k++){const vx=(tgt-x)/T,vy=(reachY+30-y-.5*GR*T*T)/T;const tn=(NET-x)/vx,yn=y+vy*tn+.5*GR*tn*tn;if(yn<NT-14){sh.vx=vx;sh.vy=vy;break}T+=.1;sh.vx=vx;sh.vy=vy}
-   sh.smash=smash;last=fromLeft?'p':'o';miss=!fromLeft?false:Math.random()<(smash?.45:.08);noise(.05,.2,3000);beep(smash?300:500,.05,'triangle')};
+   sh.smash=smash;sh.kind=kind;last=fromLeft?'p':'o';miss=false;noise(.05,.2,3000);beep(smash?300:500,.05,'triangle')};
   const point=w=>{if(w==='p')ps++;else os++;msg=w==='p'?'Punkt für dich!':'Punkt für '+WHO[opp].name;msgT=1.2;if(w==='p')ding();else beep(250,.15,'sawtooth');sh=null;server=w;serveT=1.1;
    if(ps>=7||os>=7){over=true;const win=ps>os;done({score:{v:ps-os,label:ps+' : '+os},win,head:win?'Gewonnen!':'Verloren!',lines:['Du '+ps+' : '+os+' '+WHO[opp].name],rec:win?record('badminton',(save.best[bkey('badminton')]||0)+1,true):false})}};
-  return{draw(dt){if(!over){t+=dt;msgT-=dt;smashT-=dt;swingP-=dt;swingO-=dt;
+  return{draw(dt){if(!over){t+=dt;msgT-=dt;smashT-=dt;swingP-=dt;hitT-=dt;swingO-=dt;
     let ax=(keys.ArrowLeft?-1:0)+(keys.ArrowRight?1:0);if(tx!=null&&!ax&&Math.abs(tx-px)>8)ax=Math.sign(tx-px);px=clamp(px+ax*290*dt,30,215);
     if(!sh){serveT-=dt;if(serveT<=0){sh={x:server==='p'?px+22:ox-22,y:reachY-10,vx:0,vy:0};launch(server==='p',false);if(server==='p')swingP=.25;else swingO=.25}}
     else{const ox0=sh.x;sh.vy+=GR*dt;sh.x+=sh.vx*dt;sh.y+=sh.vy*dt;
      if((ox0-NET)*(sh.x-NET)<=0&&sh.y>NT){sh.vx=-sh.vx*.2;sh.x=ox0}
      // AI
-     if(sh.vx>0&&sh.x<NET+300){const a=.5*GR,b=sh.vy,c=sh.y-reachY;const disc=b*b-4*a*c;let lx=sh.x+sh.vx*.8;if(disc>0){const tt=(-b+Math.sqrt(disc))/(2*a);lx=sh.x+sh.vx*tt}ox+=clamp(lx+22-ox,-1,1)*Math.min(Math.abs(lx+22-ox),(230+ps*12)*dt)}
+     if(sh.vx>0&&sh.x<NET+300){const a=.5*GR,b=sh.vy,c=sh.y-reachY;const disc=b*b-4*a*c;let lx=sh.x+sh.vx*.8;if(disc>0){const tt=(-b+Math.sqrt(disc))/(2*a);lx=sh.x+sh.vx*tt}ox+=clamp(lx+22-ox,-1,1)*Math.min(Math.abs(lx+22-ox),(270+ps*14)*dt)}
      else ox+=clamp(370-ox,-1,1)*Math.min(Math.abs(370-ox),120*dt);ox=clamp(ox,265,450);
-     if(sh.x>NET&&last==='p'&&!miss&&sh.vy>0&&Math.hypot(sh.x-(ox-22),sh.y-reachY)<50){launch(false,Math.random()<.15+os*.02);swingO=.25}
-     if(sh.x<NET&&last==='o'&&sh.vy>-100&&Math.hypot(sh.x-(px+22),sh.y-reachY)<52){launch(true,smashT>0);swingP=.25;smashT=0}
+     if(sh.x>NET&&last==='p'&&!miss&&sh.vy>0&&Math.hypot(sh.x-(ox-22),sh.y-reachY)<50){launch(false,sh.kind==='norm'&&sh.x<350&&Math.random()<.35);swingO=.25}
+     if(sh.x<NET&&last==='o'&&sh.vy>-100&&hitT>0&&Math.hypot(sh.x-(px+22),sh.y-reachY)<46){swingP=.25;hitT=0;
+      if(hitS){const good=sh.kind==='lob';
+       if(!good&&Math.random()<.5){// risky smash fails: straight into the net
+        sh.vx=(NET-sh.x)/.35;sh.vy=(NT+30-sh.y)/.35;sh.smash=true;sh.kind='fault';last='p';miss=false;msg='Ins Netz!';msgT=1;noise(.05,.2,3000)}
+       else{launch(true,true);miss=Math.random()<(good?.65:.15);if(good){msg='SMASH!';msgT=.8}}}
+      else{launch(true,false);miss=Math.random()<.04}}
      if(sh&&sh.y>=GY){const inL=sh.x<NET,out=sh.x<12||sh.x>W-12;if(out)point(last==='p'?'o':'p');else point(inL?'o':'p')}}}
    // hall
    g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H);for(let i=0;i<W;i+=48)line(i,GY,i,H,'#d8c093',2);g.fillStyle='#c9e0f2';g.fillRect(0,52,W,330);for(let i=0;i<6;i++)rr(20+i*80,80,60,90,3,'#fff',INK,1.5);
@@ -27,10 +40,14 @@ addGame({id:'badminton',name:'Badminton',place:'Binningen',where:'In der Turnhal
    kid(save.who,px,GY,.95,Math.abs(keys.ArrowLeft||keys.ArrowRight)?t*10:0);racket(px+24,GY-72,swingP>0?-1.2:.5);
    kid(opp,ox,GY,.95,0);racket(ox-24,GY-72,swingO>0?1.2:-.5);
    line(NET,GY,NET,NT,'#555',4);for(let y=NT;y<NT+50;y+=8)line(NET-4,y,NET+4,y,'#fff',1);rr(NET-5,NT-4,10,8,2,'#fff',INK,1);
+   // smash hint: green halo on a good ball coming to you, red on a risky one
+   const incoming=sh&&last==='o'&&sh.kind!=='smash',good=incoming&&sh.kind==='lob';
+   if(incoming){const pu=1+Math.sin(t*12)*.15;circ(sh.x,sh.y,(good?22:16)*pu,good?'rgba(60,200,90,.35)':'rgba(232,65,60,.22)',good?'#2fa34a':'#e8413c',2);
+    if(good)text('Smash-Chance!',clamp(px,80,180),GY-150,18,'#2f9e4a','center','#fff');}
    if(sh){g.save();g.translate(sh.x,sh.y);g.rotate(Math.atan2(sh.vy,sh.vx)+Math.PI/2);poly([[-6,-12],[6,-12],[2,0],[-2,0]],'#fff',INK,1.5);circ(0,2,4,'#e8413c',INK,1.5);g.restore()}
    topbar('Badminton',ps+' : '+os);if(msgT>0)text(msg,240,250,26,'#e8413c','center','#fff');
-   if(!over){hold('◀',16,630,110,76,'ArrowLeft','rgba(20,48,74,.8)',30);hold('▶',134,630,110,76,'ArrowRight','rgba(20,48,74,.8)',30);button('SMASH!',270,630,190,76,()=>{smashT=.45},smashT>0?'#ffd23f':'#c2571a',26)}},
-  key(k){if(k===' '||k==='ArrowUp')smashT=.45},down(p){if(p.y>52&&p.y<620)tx=p.x},move(p){if(p.y<620)tx=p.x},up(){tx=null}}}})});
+   if(!over){hold('◀',10,630,104,76,'ArrowLeft','rgba(20,48,74,.8)',30);hold('▶',120,630,104,76,'ArrowRight','rgba(20,48,74,.8)',30);button('Schlag',232,630,112,76,()=>swing(false),hitT>0&&!hitS?'#ffd23f':'#2f7fb5',22);button(good?'SMASH ✓':'Smash ⚠',350,630,118,76,()=>swing(true),hitT>0&&hitS?'#ffd23f':good?'#2fa34a':'#8a6a5a',20);if(!good&&incoming)text('riskant',409,620,13,'#e8413c','center','#fff')}},
+  key(k){if(k===' ')swing(false);if(k==='ArrowUp')swing(true)},down(p){if(p.y>52&&p.y<620)tx=p.x},move(p){if(p.y<620)tx=p.x},up(){tx=null}}}})});
 
 /* ---------- mountain bike in the forest ---------- */
 const gy=x=>575+28*Math.sin(x/190)+12*Math.sin(x/71);
