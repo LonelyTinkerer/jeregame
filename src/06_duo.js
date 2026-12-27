@@ -23,12 +23,13 @@ let heard=0;
 setInterval(()=>{if(duo.mode!=='net')return;send('ping');if(Date.now()-heard>12000){duo.mode=null;leave();go(lobbyScene('Verbindung verloren. Neu verbinden!'))}},2000);
 document.addEventListener('visibilitychange',()=>{heard=Date.now()});
 addEventListener('pagehide',()=>{if(net.peer)net.peer.destroy()});
-function onData(m){heard=Date.now();
+let netHook=null;// a game played live on both phones listens here for its own messages (types starting with g)
+function onData(m){heard=Date.now();if(m.t&&m.t[0]==='g'){if(netHook)netHook(m);return}
  if(m.t==='hi'){if(net.host)send('welcome',{who:save.who});return joined()}
  if(m.t==='welcome'){save.who=other(m.who==='louis'?'louis':'jeremias');persist();return joined()}
  if(m.t==='req'&&net.host)return launch(m.game);
  if(m.t==='start'){net.round=m.r;return startGame(m.game,m.seed)}
- if(m.t==='map'){Math.random=RAND0;duo.inGame=false;return go(mapScene())}
+ if(m.t==='map'){netHook=null;Math.random=RAND0;duo.inGame=false;return go(mapScene())}
  if(m.t==='where'){net.pos=m;return}
  if(m.t==='fin'&&m.r===net.round){duo.res[themKey()]={v:m.v,low:m.low,label:m.label,who:other(save.who)};return}}
 function joined(){if(duo.mode==='net')return;duo.mode='net';heard=Date.now();net.score={h:0,g:0};fanfare();go(mapScene())}
@@ -37,7 +38,7 @@ function launch(id){if(duo.mode==='net'&&!net.host)return send('req',{game:id});
  const seed=RAND0()*1e9|0;if(duo.mode==='net'){net.round++;send('start',{game:id,seed})}
  if(duo.mode==='local'){duo.p1=save.who}startGame(id,seed)}
 function startGame(id,seed,keep){duo.game=id;duo.seed=seed;if(!keep){duo.res={};duo.counted=false}go(GAMES.find(x=>x.id===id).make())}
-function toMap(){Math.random=RAND0;duo.inGame=false;if(duo.mode==='net')send('map');if(duo.mode==='local')save.who=duo.p1;go(mapScene())}
+function toMap(){netHook=null;Math.random=RAND0;duo.inGame=false;if(duo.mode==='net')send('map');if(duo.mode==='local')save.who=duo.p1;go(mapScene())}
 
 // every game calls this once when a round is over
 function duoResult(sc){if(!duo.mode||duo.res[meKey()])return;

@@ -1,65 +1,115 @@
 /* ---------- badminton in Binningen (rules and physics in 05b_badsim.js) ---------- */
 function racket(x,y,ang){g.save();g.translate(x,y);g.rotate(ang);line(0,0,0,-26,'#555',3);ell(0,-38,10,13,'rgba(255,255,255,.4)',INK,2);g.restore()}
+function candySprite(x,y,t){g.save();g.translate(x,y);g.rotate(Math.sin(t*3)*.2);poly([[-16,-6],[-9,0],[-16,6]],'#ff8fc8',INK,1.5);poly([[16,-6],[9,0],[16,6]],'#ff8fc8',INK,1.5);ell(0,0,10,7,'#e8417c',INK,2);line(-4,-5,2,5,'#fff',2);g.restore()}
 addGame({id:'badminton',name:'Badminton',place:'Binningen',where:'In der Turnhalle in Binningen',icon:'🏸',x:66,y:618,rec:v=>v+' Siege',
  make:()=>shell({id:'badminton',title:'Badminton Binningen',bg:()=>{g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H)},
- intro:['Finger ziehen = laufen. Nach oben','wischen = Schlag: genau im richtigen','Moment = flach und schnell. SMASH:','stehen, halten, loslassen. 7 Punkte!'],
- make(done){const opp=other(save.who),B=BAD;let S=null,lvl=duo.mode==='net'?'amateur':duo.mode==='local'&&duo.res[duo.p1]&&save.badLvl?save.badLvl:null,t=0,tx=null,swipe=false,labels=[],swP=0,swO=0,jumpP=0,jumpO=0,msg='',msgT=0,shake=0,sent=false;
-  const fingers=new Map();let dragId=null,dragPx=0,dragX=0;
-  const start=k=>{lvl=k;save.badLvl=k;persist();badLevel(k);S=badNew()};
-  if(lvl)start(lvl);
-  const label=(txt,col,x,y,size)=>labels.push({txt,col,x,y,size:size||22,t:0});
-  const precision=ev=>{const x=ev.side==='p'?S.px+10:S.ox-10,y=GYb-200,sz=ev.side==='p'?26:18;
-   if(ev.fault){label((ev.e<0?'−'+(-ev.e):'+'+ev.e)+' Netz!','#2f9e4a',x,y,sz);return}
-   if(ev.perfect){label('★',  '#ffd23f',x,y,sz+10);return}
-   label(ev.e<0?'−'+(-ev.e):'+'+ev.e,ev.e<0?'#2f9e4a':'#e8413c',x,y,sz)};
-  const GYb=B.GY;
+ intro:duo.mode?['Ihr spielt gegeneinander! Ziehen =','laufen, nach oben wischen = Schlag.','Knopf halten + loslassen = Aufschlag','oder (im Stehen) SMASH. 7 Punkte!']:['Finger ziehen = laufen. Nach oben','wischen = Schlag: genau im richtigen','Moment = flach, schnell, Stilpunkte.','Knopf: Aufschlag oder SMASH. 7 Punkte!'],
+ make(done){const B=BAD,GYb=B.GY;
+  // who plays where: on two phones the host runs the game (left), the other phone sends its moves (right)
+  const mode=duo.mode==='net'?(net.host?'host':'guest'):duo.mode==='local'?'local':'solo',me=mode==='guest'?'o':'p';
+  const who={p:mode==='guest'?other(save.who):mode==='local'?duo.p1:save.who};who.o=other(who.p);
+  const mine=s=>mode==='local'||s===me;
+  let S=null,lvl=null,view=null,t=0,labels=[],sw={p:0,o:0},jump={p:0,o:0},msg='',msgT=0,shake=0,finished=false,snapT=0,evOut=[];
+  const ctl={p:{tx:null,swipe:false,smT:false,kl:0,kr:0,ks:0},o:{tx:null,swipe:false,smT:false,kl:0,kr:0,ks:0}};
+  const fingers=new Map(),drag={p:null,o:null},base={p:null,o:null};
+  // remote play state
+  const netIn={tx:null,ext:[]};let rtt=.08,gTrail=[],gCharge=null,gLastTx=null,gSendT=0,pingT=0,viewAt=0,viewX={p:110,o:370};
+  const start=k=>{lvl=k;save.badLvl=k;persist();badLevel(k);if(mode!=='guest')S=badNew(mode==='solo')};
+  const curX=s=>mode==='guest'?viewX[s]:S.P[s].x;
+  const rect=s=>mode==='local'?(s==='p'?{x:10,y:632,w:130,h:74}:{x:340,y:632,w:130,h:74}):{x:320,y:632,w:150,h:74};
+  const label=(txt,col,x,y,size)=>labels.push({txt,col,x,y,size:size||24,t:0});
+  const handle=ev=>{const sx=s=>curX(s)+(s==='p'?10:-10),Y=GYb-200,big=s=>mine(s)?26:20;
+   if(ev.k==='hit'){sw[ev.side]=.25;if(ev.smash&&!ev.fault)jump[ev.side]=.35;
+    if(ev.fault)label('Netz!','#e8413c',sx(ev.side),Y,big(ev.side));else label(ev.perfect?'★ +'+ev.pts:'+'+ev.pts,ev.perfect?'#ffd23f':'#fff',sx(ev.side),Y,big(ev.side)+(ev.perfect?6:0));
+    if(ev.smash&&!ev.fault){thump(90,.18,.35);noise(.12,.3,1800);shake=.25}else{noise(.05,.2,3000);beep(ev.perfect?880:500,.05,'triangle')}}
+   if(ev.k==='serve'){sw[ev.side]=.25;noise(.05,.2,3000);if(ev.fault)label('Netz!','#e8413c',sx(ev.side),Y,22)}
+   if(ev.k==='whiff'&&mine(ev.side)&&S!==undefined)label(ev.far?'zu weit weg':'verpasst','#e8413c',sx(ev.side),Y,18);
+   if(ev.k==='candy'){label('+'+ev.pts+' 🍬','#ff8fc8',ev.x,GYb-60,24);beep(1200,.06,'triangle');beep(1500,.08,'triangle',.06)}
+   if(ev.k==='point'){const nm=WHO[who[ev.w]].name;msg=mode==='solo'?(ev.w==='p'?'Punkt für dich!':'Punkt für '+nm):'Punkt für '+nm+'!';msgT=1.2;if(ev.w===me||mode==='local')ding();else beep(250,.15,'sawtooth')}};
+  const finish=(score,style)=>{if(finished)return;finished=true;netHook=null;const L=s=>score[s]+' Punkte · Stil '+style[s];
+   if(mode==='solo'){const win=score.p>score.o;return done({score:{v:score.p-score.o,label:score.p+' : '+score.o},win,head:win?'Gewonnen!':'Verloren!',lines:['Du '+score.p+' : '+score.o+' '+WHO[who.o].name,'Stilpunkte: Du '+style.p+' · '+WHO[who.o].name+' '+style.o,'Level: '+BAD_LEVELS[lvl].name],rec:win?record('badminton',(save.best[bkey('badminton')]||0)+1,true):false})}
+   if(mode==='local')duo.res[who.o]={v:score.o,low:false,label:L('o'),who:who.o};
+   done({score:{v:score[me],label:L(me)},win:score[me]>score[otherSide(me)],lines:[L(me)]})};
+  if(mode!=='solo'&&mode!=='local')netHook=m=>{
+   if(mode==='host'){if(m.t==='gI')netIn.tx=m.tx;if(m.t==='gW')netIn.ext.push({type:m.k,p:m.p,lag:Math.min(.3,m.lag||0)});if(m.t==='gP')send('gQ',{c:m.c})}
+   else{if(m.t==='gQ')rtt=rtt*.7+.3*Math.min(.5,(performance.now()-m.c)/1000);
+    if(m.t==='gS'){if(!lvl){lvl=m.lv;badLevel(lvl)}view=m;viewAt=performance.now();for(const ev of m.ev||[])handle(ev);if(m.ov)finish({p:m.sc[0],o:m.sc[1]},{p:m.st[0],o:m.st[1]})}}};
+  const smashHeld=s=>ctl[s].smT||!!ctl[s].ks;
+  const inputFor=s=>{const c=ctl[s],x=curX(s);let tx=c.tx;if(c.kl)tx=x-60;if(c.kr)tx=x+60;const I={tx,swipe:c.swipe,smash:smashHeld(s)};c.swipe=false;return I};
   return{draw(dt){
-   if(!S){// level choice
-    g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H);topbar('Badminton','');text('Wie stark spielt '+WHO[opp].name+'?',240,110,22,'#14304a','center','#fff');
-    [['junioren','Junioren','Gemütlich, viel Zeit','#3f9a55'],['amateur','Amateur','Ein richtiges Spiel','#e8a020'],['pro','Pro','Schnell und genau','#e8413c']].forEach(([k,n,d,c],i)=>{
+   if(!lvl){g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H);topbar('Badminton','');
+    if(mode==='guest'){face(who.p,160,300,1.1);face(who.o,320,300,1.1);text('Warte auf '+WHO[who.p].name+' …',240,420,22,'#14304a','center','#fff');text(WHO[who.p].name+' wählt das Level.',240,456,16,'#14304a');return}
+    text(mode==='solo'?'Wie stark spielt '+WHO[who.o].name+'?':'Welches Level?',240,110,22,'#14304a','center','#fff');
+    [['junioren','Junioren',mode==='solo'?'Gemütlich, viel Zeit':'Viel Zeit, Hilfe beim Aufschlag','#3f9a55'],['amateur','Amateur','Ein richtiges Spiel','#e8a020'],['pro','Pro',mode==='solo'?'Schnell und genau':'Genaues Timing nötig','#e8413c']].forEach(([k,n,d,c],i)=>{
      button('',70,150+i*130,340,108,()=>start(k),c,20);text(n,240,190+i*130,32,'#fff');text(d,240,228+i*130,16,'rgba(255,255,255,.9)');if(save.badLvl===k)text('zuletzt',372,166+i*130,12,'#fff')});
-    face(save.who,120,620,.9);face(opp,360,620,.9);text('gegen',240,620,20,'#14304a');return}
-   t+=dt;msgT-=dt;swP-=dt;swO-=dt;jumpP-=dt;jumpO-=dt;shake-=dt;
-   // input
-   const smashHeld=!!(keys.Smash||keys.ArrowDown);let ttx=tx;if(keys.ArrowLeft)ttx=S.px-60;if(keys.ArrowRight)ttx=S.px+60;
-   const inp={tx:ttx,swipe:swipe||false,smash:smashHeld};if(swipe)swP=.22;swipe=false;
-   const wasCharge=S.charge!=null;const n0=S.ev.length;badStep(S,Math.min(dt,.05),inp);
-   if(wasCharge&&S.charge==null&&!smashHeld)swP=.3;
-   for(const ev of S.ev.slice(n0)){
-    if(ev.k==='hit'){if(ev.side==='p'){swP=.25;if(ev.smash)jumpP=.35}else{swO=.25;if(ev.smash)jumpO=.35}precision(ev);
-     if(ev.smash&&!ev.fault){thump(90,.18,.35);noise(.12,.3,1800);shake=.25}else{noise(.05,.2,3000);beep(ev.perfect?880:500,.05,'triangle')}}
-    if(ev.k==='whiff'&&ev.side==='p'){label(ev.far?'zu weit weg':ev.e!=null?'+'+ev.e+' zu spät':'verpasst','#e8413c',S.px+10,GYb-200,18)}
-    if(ev.k==='point'){msg=ev.w==='p'?'Punkt für dich!':'Punkt für '+WHO[opp].name;msgT=1.2;if(ev.w==='p')ding();else beep(250,.15,'sawtooth')}}
-   S.ev.length=0;
-   if(S.over&&!sent){sent=true;const win=S.ps>S.os;done({score:{v:S.ps-S.os,label:S.ps+' : '+S.os},win,head:win?'Gewonnen!':'Verloren!',lines:['Du '+S.ps+' : '+S.os+' '+WHO[opp].name,'Stilpunkte: Du '+S.sp+' · '+WHO[opp].name+' '+S.so,'Level: '+BAD_LEVELS[lvl].name],rec:win?record('badminton',(save.best[bkey('badminton')]||0)+1,true):false})}
+    face(who.p,120,620,.9);face(who.o,360,620,.9);text('gegen',240,620,20,'#14304a');return}
+   t+=dt;msgT-=dt;shake-=dt;for(const s of SIDES){sw[s]-=dt;jump[s]-=dt}
+   // advance the game (the guest only shows what the host sends)
+   let P,sh,score,style,server,candy,chargeOf;
+   if(mode!=='guest'){const inp={p:mine('p')?inputFor('p'):{}};if(mode==='local')inp.o=inputFor('o');if(mode==='host'){inp.o={tx:netIn.tx,ext:netIn.ext.splice(0)}}
+    const n0=S.ev.length;badStep(S,Math.min(dt,.05),inp);const evs=S.ev.splice(n0);S.ev.length=0;for(const ev of evs)handle(ev);
+    if(mode==='host'){evOut.push(...evs);if((snapT-=dt)<=0||S.over){snapT=.05;const s0=S.sh;
+     send('gS',{lv:lvl,x:[S.P.p.x,S.P.o.x],ch:[S.P.p.charge!=null?(S.t-S.P.p.charge)/B.CHARGE:-1,S.P.p.sc!=null?(S.t-S.P.p.sc)/B.SERVE_T:-1],mv:[S.P.p.moving?1:0],sc:[S.score.p,S.score.o],st:[S.style.p,S.style.o],sv:S.server,
+      sh:s0?[s0.x,s0.y,s0.vx,s0.vy,s0.kind,s0.from,s0.trail?1:0]:0,cd:S.candy?[S.candy.x,S.candy.t]:0,ov:S.over?1:0,ev:evOut.splice(0).map(e=>({k:e.k,side:e.side,pts:e.pts,perfect:e.perfect,smash:e.smash,fault:e.fault,far:e.far,w:e.w,x:e.x}))})}}
+    P={p:S.P.p.x,o:S.P.o.x};sh=S.sh;score=S.score;style=S.style;server=S.server;candy=S.candy;
+    chargeOf=s=>{const pl=S.P[s];return pl.sc!=null?{serve:1,f:(S.t-pl.sc)/B.SERVE_T}:pl.charge!=null?{serve:0,f:(S.t-pl.charge)/B.CHARGE}:null};
+    if(S.over)finish(S.score,S.style)}
+   else{if(!view){g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H);topbar('Badminton','');text('Verbinde …',240,360,22,'#14304a');return}
+    // send my moves to the host; flicks and button releases go out right away, dated back by the delay
+    const c=ctl.o,I=inputFor('o');gSendT-=dt;if(I.tx!==gLastTx&&gSendT<=0||gSendT<-.25){send('gI',{tx:I.tx});gLastTx=I.tx;gSendT=.05}
+    if(I.swipe&&gCharge==null)send('gW',{k:'n',lag:rtt});
+    const serving=!view.sh&&view.sv==='o',moving=I.tx!=null&&Math.abs(I.tx-viewX.o)>6;
+    if(I.smash&&gCharge==null&&(serving||!moving))gCharge={t:performance.now(),serve:serving};
+    if(!I.smash&&gCharge){const f=(performance.now()-gCharge.t)/1000;if(gCharge.serve)send('gW',{k:'serve',p:Math.min(1,f/B.SERVE_T)});else send('gW',{k:'s',p:clamp(f/B.CHARGE,.25,1),lag:rtt});gCharge=null}
+    if((pingT-=dt)<=0){pingT=1;send('gP',{c:performance.now()})}
+    for(const s of SIDES)viewX[s]+=(view.x[s==='p'?0:1]-viewX[s])*Math.min(1,dt*15);
+    const age=(performance.now()-viewAt)/1000,v=view.sh;P=viewX;
+    sh=v?{x:v[0]+v[2]*age,y:Math.min(GYb,v[1]+v[3]*age+.5*B.GR*age*age),vx:v[2],vy:v[3]+B.GR*age,trail:v[6]?gTrail:null}:null;if(!v||!v[6])gTrail=[];
+    score={p:view.sc[0],o:view.sc[1]};style={p:view.st[0],o:view.st[1]};server=view.sv;candy=view.cd?{x:view.cd[0],t:view.cd[1]}:null;
+    chargeOf=s=>s==='o'?(gCharge?{serve:gCharge.serve?1:0,f:(performance.now()-gCharge.t)/1000/(gCharge.serve?B.SERVE_T:B.CHARGE)}:null):view.ch[1]>=0?{serve:1,f:view.ch[1]}:view.ch[0]>=0?{serve:0,f:view.ch[0]}:null}
    // hall
    g.save();if(shake>0)g.translate(rnd(-4,4)*shake*4,rnd(-4,4)*shake*4);
-   g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H);for(let i=0;i<W;i+=48)line(i,GYb,i,H,'#d8c093',2);g.fillStyle='#c9e0f2';g.fillRect(0,52,W,330);for(let i=0;i<6;i++)rr(20+i*80,80,60,90,3,'#fff',INK,1.5);
-   text('Turnhalle Binningen',240,200,18,'#14304a');g.fillStyle='#2f9e6a';g.fillRect(0,GYb,W,10);line(10,GYb+2,W-10,GYb+2,'#fff',3);
-   const jy=k=>k>0?-Math.sin(k/.35*Math.PI)*40:0,charging=S.charge!=null;
-   kid(save.who,S.px,GYb+jy(jumpP),.95,S.moving?t*10:0);racket(charging?S.px+6:S.px+24,GYb-(charging?96:72)+jy(jumpP),charging?-.9:swP>0?-1.2:.5);
-   if(charging){const p=clamp((S.t-S.charge)/B.CHARGE,0,1);rr(S.px-30,GYb-170,60,10,4,'rgba(0,0,0,.25)');rr(S.px-30,GYb-170,60*p,10,4,p>=1?'#e8413c':'#ffd23f')}
-   kid(opp,S.ox,GYb+jy(jumpO),.95,0);racket(S.ox-24,GYb-72+jy(jumpO),swO>0?1.2:-.5);
+   g.fillStyle='#e9d6b0';g.fillRect(0,52,W,H);for(let i=0;i<W;i+=48)line(i,GYb,i,H,'#d8c093',2);g.fillStyle='#c9e0f2';g.fillRect(0,52,W,330);for(let i=0;i<6;i++)rr(20+i*80,90,60,90,3,'#fff',INK,1.5);
+   text('Turnhalle Binningen',240,206,18,'#14304a');g.fillStyle='#2f9e6a';g.fillRect(0,GYb,W,10);line(10,GYb+2,W-10,GYb+2,'#fff',3);
+   if(candy){if(candy.t<5||Math.floor(t*8)%2)candySprite(candy.x,GYb-8,t)}
+   const jy=k=>k>0?-Math.sin(k/.35*Math.PI)*40:0;
+   for(const s of SIDES){const d=DIR[s],x=P[s],ch=chargeOf(s),y=GYb+jy(jump[s]);kid(who[s],x,y,.95,0);
+    racket(ch&&!ch.serve?x+6*d:x+24*d,y-(ch&&!ch.serve?96:72),(ch&&!ch.serve?-.9:sw[s]>0?-1.2:.5)*d);
+    if(ch){const f=clamp(ch.f,0,1),bw=90,bx=x-bw/2,by=GYb-185;rr(bx-2,by-2,bw+4,16,6,'rgba(20,48,74,.8)');
+     if(ch.serve&&lvl==='junioren'){const[a,b]=B.SERVE_OK;rr(bx,by,bw*a,12,3,'#e8413c');rr(bx+bw*a,by,bw*(b-a),12,0,'#3fbf5a');rr(bx+bw*b,by,bw*(1-b),12,3,'#e8413c');line(bx+bw*f,by-4,bx+bw*f,by+16,'#fff',4);line(bx+bw*f,by-4,bx+bw*f,by+16,INK,1.5)}
+     else rr(bx,by,bw*f,12,3,ch.serve?'#7fc8ff':f>=1?'#e8413c':'#ffd23f');
+     text(ch.serve?'Aufschlag':'Smash',x,by-12,12,'#fff','center','#14304a')}}
    line(B.NET,GYb,B.NET,B.NT,'#555',4);for(let y=B.NT;y<B.NT+50;y+=8)line(B.NET-4,y,B.NET+4,y,'#fff',1);rr(B.NET-5,B.NT-4,10,8,2,'#fff',INK,1);
-   const sh=S.sh;if(sh){if(sh.trail){sh.trail.push([sh.x,sh.y]);if(sh.trail.length>9)sh.trail.shift();sh.trail.forEach((q,i)=>circ(q[0],q[1],2+i*.6,'rgba(255,140,40,'+(i/12)+')'))}
+   if(sh){if(sh.trail){sh.trail.push([sh.x,sh.y]);if(sh.trail.length>9)sh.trail.shift();sh.trail.forEach((q,i)=>circ(q[0],q[1],2+i*.6,'rgba(255,140,40,'+(i/12)+')'))}
     g.save();g.translate(sh.x,sh.y);g.rotate(Math.atan2(sh.vy,sh.vx)+Math.PI/2);poly([[-6,-12],[6,-12],[2,0],[-2,0]],'#fff',INK,1.5);circ(0,2,4,'#e8413c',INK,1.5);g.restore()}
-   for(const l of labels){l.t+=dt;g.globalAlpha=clamp(1.6-l.t,0,1);text(l.txt,clamp(l.x,40,W-40),l.y-l.t*30,l.size,l.col,'center','#fff');g.globalAlpha=1}labels=labels.filter(l=>l.t<1.6);
+   else if(server&&mine(server))text(WHO[who[server]].name+': Knopf halten, dann loslassen',240,300,16,'#14304a','center','#fff');
+   for(const l of labels){l.t+=dt;g.globalAlpha=clamp(1.6-l.t,0,1);text(l.txt,clamp(l.x,50,W-50),l.y-l.t*30,l.size,l.col,'center','#14304a');g.globalAlpha=1}labels=labels.filter(l=>l.t<1.6);
    g.restore();
-   topbar('Badminton · '+BAD_LEVELS[lvl].name,S.ps+' : '+S.os);
-   rr(0,52,W,26,0,'rgba(20,48,74,.55)');text('Stil ★  Du '+S.sp+'   ·   '+WHO[opp].name+' '+S.so,240,65,14,'#fff');
-   if(msgT>0)text(msg,240,250,26,'#e8413c','center','#fff');
-   // controls: drag and flick on the court, SMASH is held down and let go
-   if(!S.over){rr(10,632,300,74,16,'rgba(20,48,74,.75)','#fff',2);text('↔ ziehen = laufen',160,654,15);text('↑ wischen = Schlag',160,684,15);
-    const can=!S.moving||charging;hold(charging?'loslassen!':'SMASH',320,632,150,74,'Smash',charging?'#e8413c':can?'#c2571a':'rgba(120,110,100,.8)',charging?20:24);
-    if(!can&&smashHeld)text('erst stehen bleiben',395,622,12,'#e8413c','center','#fff')}},
-  key(k){if(!S)return;if(k===' '||k==='ArrowUp')swipe=true},
-  touch(type,id,p){const now=performance.now();if(!S)return;
-   if(type==='down'){fingers.set(id,{x:p.x,y:p.y,hist:[[now,p.y]],done:false});if(dragId===null){dragId=id;dragPx=S.px;dragX=p.x;tx=S.px}return}
-   const f=fingers.get(id);if(!f)return;
-   if(type==='move'){f.x=p.x;if(id===dragId)tx=clamp(dragPx+(p.x-dragX)*1.4,30,200);
+   topbar('Badminton · '+BAD_LEVELS[lvl].name,score.p+' : '+score.o);
+   rr(0,52,W,26,0,'rgba(20,48,74,.6)');text('Stil ★  '+WHO[who.p].name+' '+style.p+'   ·   '+WHO[who.o].name+' '+style.o,240,65,14,'#fff');
+   if(msgT>0)text(msg,240,256,26,'#e8413c','center','#fff');
+   // controls: drag and flick on the court; the button is held and let go (serve, or a smash when standing still)
+   if(!finished){if(mode==='local')text('↔ ziehen  ↑ wischen',240,669,14,'#14304a','center','#fff');
+    else{rr(10,632,300,74,16,'rgba(20,48,74,.75)','#fff',2);text('↔ ziehen = laufen',160,654,15);text('↑ wischen = Schlag',160,684,15)}
+    for(const s of SIDES){if(!mine(s))continue;const r=rect(s),ch=chargeOf(s),serving=!sh&&server===s;
+     const moving=mode==='guest'?(ctl.o.tx!=null&&Math.abs(ctl.o.tx-viewX.o)>6):S.P[s].moving,ok=serving||!moving||ch;
+     rr(r.x,r.y+4,r.w,r.h,12,'rgba(0,0,0,.3)');rr(r.x,r.y,r.w,r.h,12,ch?'#e8413c':serving?'#2f7fb5':ok?'#c2571a':'rgba(120,110,100,.8)','#fff',3);
+     text(ch?'loslassen!':serving?'AUFSCHLAG':'SMASH',r.x+r.w/2,r.y+r.h/2+(mode==='local'?-8:1),mode==='local'?17:20);if(mode==='local')text(WHO[who[s]].name,r.x+r.w/2,r.y+r.h/2+16,12,'#fff');
+     if(!ok&&smashHeld(s))text('erst stehen bleiben',r.x+r.w/2,r.y-10,12,'#e8413c','center','#fff')}}},
+  raw(k,down){if(!lvl)return;const v=down?1:0;
+   const map=mode==='local'?{a:['p','kl'],d:['p','kr'],s:['p','ks'],w:['p','sw'],ArrowLeft:['o','kl'],ArrowRight:['o','kr'],ArrowDown:['o','ks'],ArrowUp:['o','sw']}
+    :{a:[me,'kl'],ArrowLeft:[me,'kl'],d:[me,'kr'],ArrowRight:[me,'kr'],s:[me,'ks'],ArrowDown:[me,'ks'],w:[me,'sw'],ArrowUp:[me,'sw'],' ':[me,'sw']};
+   const m=map[k.length===1?k.toLowerCase():k];if(!m)return;if(m[1]==='sw'){if(down)ctl[m[0]].swipe=true}else ctl[m[0]][m[1]]=v},
+  touch(type,id,p){if(!lvl)return;const now=performance.now();
+   if(type==='down'){for(const s of SIDES){if(!mine(s))continue;const r=rect(s);if(p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h){fingers.set(id,{side:s,smash:true});ctl[s].smT=true;return}}
+    const s=mode==='local'?(p.x<240?'p':'o'):me;fingers.set(id,{side:s,x:p.x,hist:[[now,p.y]],done:false});
+    if(drag[s]==null){drag[s]=id;base[s]={px:curX(s),x:p.x};ctl[s].tx=curX(s)}return}
+   const f=fingers.get(id);if(!f)return;const s=f.side;
+   if(type==='move'){if(f.smash)return;f.x=p.x;if(drag[s]===id)ctl[s].tx=clamp(base[s].px+(p.x-base[s].x)*1.4,LIM[s][0],LIM[s][1]);
     f.hist.push([now,p.y]);while(f.hist.length&&now-f.hist[0][0]>220)f.hist.shift();
-    if(!f.done&&f.hist[0][1]-p.y>50){f.done=true;swipe=true}return}
-   if(type==='up'){fingers.delete(id);if(id===dragId){dragId=null;tx=null;const n=fingers.entries().next();if(!n.done){dragId=n.value[0];dragPx=S.px;dragX=n.value[1].x;tx=S.px}}}}}}})});
+    if(!f.done&&f.hist[0][1]-p.y>50){f.done=true;ctl[s].swipe=true}return}
+   if(type==='up'){fingers.delete(id);if(f.smash){ctl[s].smT=[...fingers.values()].some(o=>o.side===s&&o.smash);return}
+    if(drag[s]===id){drag[s]=null;ctl[s].tx=null;for(const[k2,o]of fingers)if(o.side===s&&!o.smash){drag[s]=k2;base[s]={px:curX(s),x:o.x};ctl[s].tx=curX(s);break}}}}}}})});
 
 /* ---------- mountain bike in the forest ---------- */
 const gy=x=>575+28*Math.sin(x/190)+12*Math.sin(x/71);

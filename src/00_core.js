@@ -90,8 +90,8 @@ cv.addEventListener('pointermove',e=>{if(touchIds.has(e.pointerId)&&scene.touch)
 function up(e){if(touchIds.has(e.pointerId)){touchIds.delete(e.pointerId);if(scene.touch)scene.touch('up',e.pointerId,pos(e));return}if(held){keys[held]=false;const k=held;held=null;scene.release&&scene.release(k);return}if(drag){const p=pos(e),d=drag;drag=null;scene.up&&scene.up(p,p.x-d.sx,p.y-d.sy)}}
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 const KM={w:'ArrowUp',a:'ArrowLeft',s:'ArrowDown',d:'ArrowRight'};
-addEventListener('keydown',e=>{const k=KM[e.key]||e.key;if(k.startsWith('Arrow')||k===' '||k==='Enter'){e.preventDefault();if(!e.repeat)press(k)}else if(!e.repeat&&scene.key)scene.key(k);if(k==='Escape')toMap()});
-addEventListener('keyup',e=>{const k=KM[e.key]||e.key;keys[k]=false;scene.release&&scene.release(k)});
+addEventListener('keydown',e=>{if(scene.raw&&!e.repeat)scene.raw(e.key,true);const k=KM[e.key]||e.key;if(k.startsWith('Arrow')||k===' '||k==='Enter'){e.preventDefault();if(!e.repeat)press(k)}else if(!e.repeat&&scene.key)scene.key(k);if(k==='Escape')toMap()});
+addEventListener('keyup',e=>{if(scene.raw)scene.raw(e.key,false);const k=KM[e.key]||e.key;keys[k]=false;scene.release&&scene.release(k)});
 function go(s){scene=s;keys={};held=null;drag=null;btns=[];touchIds.clear()}
 
 function topbar(title,right){rr(0,0,W,52,0,'#14304a');button('Karte',8,8,70,36,toMap,'#2f7fb5',17);text(title,215,27,20);if(right)text(right,W-10,27,17,'#ffd23f','right')}
@@ -118,7 +118,8 @@ function shell(o){
   else panel(res.head||(res.win?'Super!':'Schade!'),res.lines.concat(res.rec?['Neuer Rekord! 🏆']:[]),[[res.again||'Nochmal',start],['Karte',toMap]])},
   key(k){if(st==='play'){play.key&&play.key(k);return}if(st==='intro'&&duo.mode!=='net'&&(k==='Enter'||k===' '))start()},
   down(p){st==='play'&&play.down&&play.down(p)},move(p){st==='play'&&play.move&&play.move(p)},up(p,dx,dy){st==='play'&&play.up&&play.up(p,dx,dy)},release(k){st==='play'&&play.release&&play.release(k)},
-  get touch(){return st==='play'&&play&&play.touch?(t,id,p)=>play.touch(t,id,p):undefined}};
+  get touch(){return st==='play'&&play&&play.touch?(t,id,p)=>play.touch(t,id,p):undefined},
+  get raw(){return st==='play'&&play&&play.raw?(k,d)=>play.raw(k,d):undefined}};
  return sc}
 
 /* ---------- scenery ---------- */
